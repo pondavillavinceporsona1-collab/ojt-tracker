@@ -12,7 +12,7 @@ rules_version = '2';
 // Document ID: {uid} (must match Firebase Auth request.auth.uid)
 // Fields (16 required + 3 optional for Google Sheets sync):
 //   - trainee_id: string (1..40, immutable on update) - generated trainee code (e.g., OJT-2026-ABCD)
-//   - email: string (3..200, valid email, matches token email if present, immutable on update) - trainee email (PII)
+//   - email: string (3..200, valid email without '..' or leading/trailing domain hyphens, matches token email case-insensitively if claim present, immutable on update) - trainee email (PII)
 //   - full_name: string (1..120) - trainee full name
 //   - school_program: string (0..160) - academic program / institution
 //   - host_company: string (0..160) - host training establishment
@@ -25,38 +25,38 @@ rules_version = '2';
 //   - weekly_days: number (1..7) - scheduled OJT days per week
 //   - default_shift: string (0..80) - display shift label (e.g., "09:00 - 18:00 PHT")
 //   - status: string (enum: 'Active', 'Completed', 'Inactive') - placement status
-//   - created_at_utc: string (1..40, immutable on update) - ISO 8601 UTC creation timestamp
-//   - updated_at_utc: string (1..40) - ISO 8601 UTC last-update timestamp
-//   - sheet_id: string (optional, 0..120) - linked Google Spreadsheet ID
-//   - sheet_url: string (optional, 0..260, empty or https://docs.google.com/spreadsheets/d/...) - linked Google Sheet URL
-//   - sheet_last_sync_utc: string (optional, 0..40) - ISO 8601 UTC timestamp of last Google Sheets sync
+//   - created_at_utc: string (ISO 8601 UTC, 20..40, immutable on update) - creation timestamp
+//   - updated_at_utc: string (ISO 8601 UTC, 20..40) - last-update timestamp
+//   - sheet_id: string (optional, 0..120, ^[a-zA-Z0-9_-]*$) - linked Google Spreadsheet ID
+//   - sheet_url: string (optional, 0..260, parity with sheet_id; https://docs.google.com/spreadsheets/d/<sheet_id>...) - linked Google Sheet URL
+//   - sheet_last_sync_utc: string (optional, empty or ISO 8601 UTC, 0..40) - last Google Sheets sync timestamp
 //
 // Subcollection: users/{uid}/dtr_logs
 // Document ID: {logId} (must match data.log_id)
 // Fields (14 exact fields, all required):
 //   - log_id: string (1..60, == logId, immutable on update) - shift record ID (e.g., LOG-YYYYMMDD-XXXX)
-//   - work_date: string (exact length 10, YYYY-MM-DD) - Asia/Manila shift date
-//   - time_in_utc: string (1..40) - ISO 8601 UTC clock-in timestamp
-//   - time_out_utc: string (0..40) - ISO 8601 UTC clock-out timestamp (empty when Open)
-//   - time_in_pht: string (1..10) - 24h local clock-in time (Asia/Manila)
-//   - time_out_pht: string (0..10) - 24h local clock-out time (empty when Open)
-//   - break_mins: number (0..240) - break deduction in minutes
-//   - gross_hours: number (0..48) - gross shift duration in hours
-//   - net_hours: number (0..48, <= gross_hours) - net credited duration in hours
+//   - work_date: string (exact length 10, YYYY-MM-DD with month 01-12 & day 01-31; locked on Open->Completed/Flagged) - Asia/Manila shift date
+//   - time_in_utc: string (ISO 8601 UTC, 20..40; locked on Open->Completed/Flagged) - clock-in timestamp
+//   - time_out_utc: string (empty or ISO 8601 UTC, 0..40; empty when Open, non-empty when Completed/Corrected) - clock-out timestamp
+//   - time_in_pht: string (exact length 5, 24h HH:MM; locked on Open->Completed/Flagged) - local clock-in time (Asia/Manila)
+//   - time_out_pht: string (empty or 24h HH:MM; empty when Open, non-empty when Completed/Corrected) - local clock-out time
+//   - break_mins: int (0..240) - whole-minute break deduction
+//   - gross_hours: number (0..48; 0 when Open or Voided) - gross shift duration in hours
+//   - net_hours: number (0..48, <= gross_hours; 0 when Open or Voided; <= gross_hours - (break_mins / 60.0) + 0.02 when Completed/Corrected) - net credited hours
 //   - task_notes: string (0..2000) - daily OJT accomplishment notes
-//   - log_status: string (enum: 'Open', 'Completed', 'Flagged', 'Corrected') - shift lifecycle state
+//   - log_status: string (enum: 'Open', 'Completed', 'Flagged', 'Corrected', 'Voided') - shift lifecycle state
 //   - flag_reason: string (0..300) - auto-flag explanation (e.g., stale >16h shift)
-//   - correction_reason: string (0..500) - mandatory audit justification for manual edits
-//   - updated_at_utc: string (1..40) - ISO 8601 UTC last-update timestamp
+//   - correction_reason: string (0..500; >= 8 chars when Corrected or Voided) - mandatory audit justification
+//   - updated_at_utc: string (ISO 8601 UTC, 20..40) - last-update timestamp
 //
 // Subcollection: users/{uid}/audit_log
 // Document ID: {auditId} (must match data.audit_id; append-only)
 // Fields (6 exact fields, all required):
 //   - audit_id: string (1..60, == auditId) - audit event ID (e.g., AUD-YYYYMMDD-XXXX)
-//   - timestamp_utc: string (1..40) - ISO 8601 UTC event timestamp
-//   - actor_email: string (1..200, matches token email if present) - actor email address (PII)
-//   - action: string (enum: 'CLOCK_IN', 'CLOCK_OUT', 'MANUAL_EDIT', 'PROFILE_UPDATE', 'EXPORT', 'FLAG_STALE', 'SHEET_CONNECT', 'SHEET_SYNC')
-//   - target_log_id: string (1..60) - affected shift/profile/export target identifier
+//   - timestamp_utc: string (ISO 8601 UTC, 20..40) - event timestamp
+//   - actor_email: string (3..200, valid email, matches token email case-insensitively if claim present) - actor email address (PII)
+//   - action: string (enum: 'CLOCK_IN', 'CLOCK_OUT', 'MANUAL_EDIT', 'PROFILE_UPDATE', 'EXPORT', 'FLAG_STALE', 'SHEET_CONNECT', 'SHEET_SYNC', 'SHEET_DISCONNECT', 'SHIFT_VOID')
+//   - target_log_id: string (1..120) - affected shift/profile/sheet/export target identifier
 //   - details: string (0..600) - structured event summary
 //
 // ===============================================================
@@ -93,31 +93,83 @@ service cloud.firestore {
       return val is number && val >= minVal && val <= maxVal;
     }
 
+    // Validate an integer field within inclusive bounds.
+    function isValidInt(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
     // Validate a value belongs to an explicit allow-list.
     function isInList(val, allowedValues) {
       return val is string && val in allowedValues;
     }
 
-    // Validate basic email format.
+    // Validate email format, rejecting consecutive dots ('..') and leading/trailing domain hyphens.
     function isValidEmail(email) {
       return email is string &&
-        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+        email.size() >= 3 &&
+        email.size() <= 200 &&
+        !email.matches(".*\\.\\..*") &&
+        email.matches("^[a-zA-Z0-9._%+-]+@([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,}$");
     }
 
-    // Match email against Firebase Auth token claim when present (supports Google & Email/Password).
+    // Match email case-insensitively against Firebase Auth token claim when present.
+    // If the 'email' claim exists on the token, require it to be a non-empty string.
     function matchesAuthEmailIfPresent(email) {
       return !('email' in request.auth.token) ||
-        request.auth.token.email == null ||
-        request.auth.token.email == '' ||
-        email == request.auth.token.email;
+        (request.auth.token.email is string &&
+         request.auth.token.email.size() > 0 &&
+         email is string &&
+         email.lower() == request.auth.token.email.lower());
     }
 
-    // Validate YYYY-MM-DD date string format (exact length 10).
-    // Note: validates format only, not calendar validity (e.g., Feb 31).
+    // Validate YYYY-MM-DD date string with month 01-12 and day 01-31.
+    // Note: validates format and numeric ranges only, not month-specific days (e.g., Feb 31).
     function isValidWorkDate(dateStr) {
       return dateStr is string &&
         dateStr.size() == 10 &&
-        dateStr.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$");
+        dateStr.matches("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$");
+    }
+
+    // Validate ISO-8601 UTC timestamp string (matches JS Date.toISOString()).
+    // Note: validates format and component ranges only, not month-specific days (e.g., Feb 31).
+    function isValidUtcTimestamp(ts) {
+      return ts is string &&
+        ts.size() >= 20 &&
+        ts.size() <= 40 &&
+        ts.matches("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$");
+    }
+
+    // Validate optional ISO-8601 UTC timestamp (empty string allowed).
+    function isValidOptionalUtcTimestamp(ts) {
+      return ts is string && (ts.size() == 0 || isValidUtcTimestamp(ts));
+    }
+
+    // Validate 24-hour HH:MM local time string (00:00..23:59).
+    function isValidPhtTime(timeStr) {
+      return timeStr is string &&
+        timeStr.size() == 5 &&
+        timeStr.matches("^([01][0-9]|2[0-3]):[0-5][0-9]$");
+    }
+
+    // Validate optional 24-hour HH:MM local time string (empty string allowed).
+    function isValidOptionalPhtTime(timeStr) {
+      return timeStr is string && (timeStr.size() == 0 || isValidPhtTime(timeStr));
+    }
+
+    // Validate linked Google Sheet ID/URL format and empty/non-empty parity.
+    function isValidSheetLink(data) {
+      let hasId = 'sheet_id' in data;
+      let hasUrl = 'sheet_url' in data;
+      let sid = hasId ? data.sheet_id : '';
+      let surl = hasUrl ? data.sheet_url : '';
+      return (!hasId || (isValidString(data.sheet_id, 0, 120) && data.sheet_id.matches("^[a-zA-Z0-9_-]*$"))) &&
+        (!hasUrl || isValidString(data.sheet_url, 0, 260)) &&
+        (
+          (sid == '' && surl == '') ||
+          (sid.size() > 0 &&
+           surl.size() > 0 &&
+           surl.matches("^https://docs\\.google\\.com/spreadsheets/d/" + sid + "([/?#].*)?$"))
+        );
     }
 
     // Ensure specified immutable fields remain unchanged on update.
@@ -151,7 +203,6 @@ service cloud.firestore {
       return data.keys().hasAll(requiredKeys) &&
         data.keys().hasOnly(requiredKeys.concat(['sheet_id', 'sheet_url', 'sheet_last_sync_utc'])) &&
         isValidString(data.trainee_id, 1, 40) &&
-        isValidString(data.email, 3, 200) &&
         isValidEmail(data.email) &&
         isValidString(data.full_name, 1, 120) &&
         isValidString(data.school_program, 0, 160) &&
@@ -165,15 +216,30 @@ service cloud.firestore {
         isValidNumber(data.weekly_days, 1, 7) &&
         isValidString(data.default_shift, 0, 80) &&
         isInList(data.status, ['Active', 'Completed', 'Inactive']) &&
-        isValidString(data.created_at_utc, 1, 40) &&
-        isValidString(data.updated_at_utc, 1, 40) &&
-        (!('sheet_id' in data) || isValidString(data.sheet_id, 0, 120)) &&
-        (!('sheet_url' in data) || (
-          isValidString(data.sheet_url, 0, 260) &&
-          (data.sheet_url.size() == 0 ||
-            data.sheet_url.matches("^https://docs\\.google\\.com/spreadsheets/d/[a-zA-Z0-9_-]+(/.*)?$"))
+        isValidUtcTimestamp(data.created_at_utc) &&
+        isValidUtcTimestamp(data.updated_at_utc) &&
+        isValidSheetLink(data) &&
+        (!('sheet_last_sync_utc' in data) || isValidOptionalUtcTimestamp(data.sheet_last_sync_utc));
+    }
+
+    function isValidDtrLogStateInvariants(data) {
+      return (data.log_status != 'Open' || (
+          data.time_out_utc == '' &&
+          data.time_out_pht == '' &&
+          data.gross_hours == 0 &&
+          data.net_hours == 0
         )) &&
-        (!('sheet_last_sync_utc' in data) || isValidString(data.sheet_last_sync_utc, 0, 40));
+        (!(data.log_status in ['Completed', 'Corrected']) || (
+          data.time_out_utc.size() > 0 &&
+          data.time_out_pht.size() > 0 &&
+          data.net_hours <= data.gross_hours - (data.break_mins / 60.0) + 0.02
+        )) &&
+        (data.log_status != 'Corrected' || data.correction_reason.size() >= 8) &&
+        (data.log_status != 'Voided' || (
+          data.correction_reason.size() >= 8 &&
+          data.gross_hours == 0 &&
+          data.net_hours == 0
+        ));
     }
 
     function isValidDtrLog(data, logId) {
@@ -197,19 +263,29 @@ service cloud.firestore {
         isValidString(data.log_id, 1, 60) &&
         data.log_id == logId &&
         isValidWorkDate(data.work_date) &&
-        isValidString(data.time_in_utc, 1, 40) &&
-        isValidString(data.time_out_utc, 0, 40) &&
-        isValidString(data.time_in_pht, 1, 10) &&
-        isValidString(data.time_out_pht, 0, 10) &&
-        isValidNumber(data.break_mins, 0, 240) &&
+        isValidUtcTimestamp(data.time_in_utc) &&
+        isValidOptionalUtcTimestamp(data.time_out_utc) &&
+        isValidPhtTime(data.time_in_pht) &&
+        isValidOptionalPhtTime(data.time_out_pht) &&
+        isValidInt(data.break_mins, 0, 240) &&
         isValidNumber(data.gross_hours, 0, 48) &&
         isValidNumber(data.net_hours, 0, 48) &&
         data.net_hours <= data.gross_hours &&
         isValidString(data.task_notes, 0, 2000) &&
-        isInList(data.log_status, ['Open', 'Completed', 'Flagged', 'Corrected']) &&
+        isInList(data.log_status, ['Open', 'Completed', 'Flagged', 'Corrected', 'Voided']) &&
         isValidString(data.flag_reason, 0, 300) &&
         isValidString(data.correction_reason, 0, 500) &&
-        isValidString(data.updated_at_utc, 1, 40);
+        isValidUtcTimestamp(data.updated_at_utc) &&
+        isValidDtrLogStateInvariants(data);
+    }
+
+    // Enforce state-machine transitions and lock clock-in anchors on clock-out / stale flag.
+    function isValidDtrLogTransition(prev, next) {
+      let noRevertToOpen = next.log_status != 'Open' || prev.log_status == 'Open';
+      let isClockOutOrFlag = prev.log_status == 'Open' &&
+        (next.log_status == 'Completed' || next.log_status == 'Flagged');
+      return noRevertToOpen &&
+        (!isClockOutOrFlag || areImmutableFieldsUnchanged(['work_date', 'time_in_utc', 'time_in_pht']));
     }
 
     function isValidAuditEntry(data, auditId) {
@@ -224,8 +300,8 @@ service cloud.firestore {
       return hasExactKeys(data, allowedKeys) &&
         isValidString(data.audit_id, 1, 60) &&
         data.audit_id == auditId &&
-        isValidString(data.timestamp_utc, 1, 40) &&
-        isValidString(data.actor_email, 1, 200) &&
+        isValidUtcTimestamp(data.timestamp_utc) &&
+        isValidEmail(data.actor_email) &&
         matchesAuthEmailIfPresent(data.actor_email) &&
         isInList(data.action, [
           'CLOCK_IN',
@@ -235,9 +311,11 @@ service cloud.firestore {
           'EXPORT',
           'FLAG_STALE',
           'SHEET_CONNECT',
-          'SHEET_SYNC'
+          'SHEET_SYNC',
+          'SHEET_DISCONNECT',
+          'SHIFT_VOID'
         ]) &&
-        isValidString(data.target_log_id, 1, 60) &&
+        isValidString(data.target_log_id, 1, 120) &&
         isValidString(data.details, 0, 600);
     }
 
@@ -271,7 +349,8 @@ service cloud.firestore {
 
         allow update: if isOwner(uid) &&
           isValidDtrLog(request.resource.data, logId) &&
-          request.resource.data.log_id == resource.data.log_id;
+          request.resource.data.log_id == resource.data.log_id &&
+          isValidDtrLogTransition(resource.data, request.resource.data);
 
         allow delete: if false;
       }

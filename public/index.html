@@ -16,13 +16,48 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Chivo+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://firestore.googleapis.com" />
+  <link rel="modulepreload" href="./app.js?v=4" />
+  <link rel="modulepreload" href="./firebase-bridge.js?v=4" />
+  <link id="google-fonts-css" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Chivo+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600&display=swap" rel="stylesheet" media="print" />
+  <noscript>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Chivo+Mono:wght@400;500;600&family=Source+Sans+3:wght@400;500;600&display=swap" rel="stylesheet" />
+  </noscript>
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
-  <div id="app-root"></div>
-  <div id="print-root" aria-hidden="true"></div>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
 
-  <script type="module" src="./app.js?v=3"></script>
+  <div id="app-root">
+    <main class="boot-screen" role="status" aria-busy="true" aria-live="polite">
+      <div class="boot-card">
+        <div class="brand-lockup brand-lockup-center">
+          <img class="brand-mark" src="/icons/icon.svg" alt="" width="36" height="36" />
+          <h1 class="auth-title" style="margin:0;">OJT Tracker</h1>
+        </div>
+        <div class="boot-spinner" aria-hidden="true"></div>
+        <p class="auth-sub" style="margin-bottom:0;">Connecting to Firebase and checking timezone (Asia/Manila)…</p>
+      </div>
+    </main>
+  </div>
+
+  <div id="dialogs-root"></div>
+  <div id="print-root" aria-hidden="true"></div>
+  <div id="sw-update-bar" class="sw-update-bar" role="status" aria-live="polite" hidden>
+    <span>A newer version of OJT Tracker is ready.</span>
+    <div class="sw-update-actions">
+      <button type="button" class="btn-bp-primary btn-sw-reload" id="sw-reload-btn">Reload</button>
+      <button type="button" class="btn-bp-ghost" id="sw-dismiss-btn">Later</button>
+    </div>
+  </div>
+  <div class="toast" id="bp-toast" popover="manual" role="status" aria-live="polite" aria-atomic="true">
+    <span class="toast-msg" id="bp-toast-msg"></span>
+    <button type="button" class="toast-close" id="bp-toast-close" aria-label="Dismiss notification">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+    </button>
+  </div>
+
+  <script type="module" src="./app.js?v=4"></script>
 </body>
 </html>

@@ -1,0 +1,296 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following Cloud Firestore
+// data structures for the OJT Daily Time Record (DTR) & Hours
+// Tracking Web App:
+//
+// Collection: users
+// Document ID: {uid} (must match Firebase Auth request.auth.uid)
+// Fields (16 required + 3 optional for Google Sheets sync):
+//   - trainee_id: string (1..40, immutable on update) - generated trainee code (e.g., OJT-2026-ABCD)
+//   - email: string (3..200, valid email, matches token email if present, immutable on update) - trainee email (PII)
+//   - full_name: string (1..120) - trainee full name
+//   - school_program: string (0..160) - academic program / institution
+//   - host_company: string (0..160) - host training establishment
+//   - department: string (0..120) - assigned department
+//   - supervisor_name: string (0..120) - workplace supervisor name
+//   - supervisor_contact: string (0..160) - supervisor email or phone (PII)
+//   - required_hours: number (1..2000) - total required OJT hours
+//   - prior_verified_hours: number (0..2000) - previously credited hours
+//   - default_break_mins: number (0..240) - default break deduction in minutes
+//   - weekly_days: number (1..7) - scheduled OJT days per week
+//   - default_shift: string (0..80) - display shift label (e.g., "09:00 - 18:00 PHT")
+//   - status: string (enum: 'Active', 'Completed', 'Inactive') - placement status
+//   - created_at_utc: string (1..40, immutable on update) - ISO 8601 UTC creation timestamp
+//   - updated_at_utc: string (1..40) - ISO 8601 UTC last-update timestamp
+//   - sheet_id: string (optional, 0..120) - linked Google Spreadsheet ID
+//   - sheet_url: string (optional, 0..260, empty or https://docs.google.com/spreadsheets/d/...) - linked Google Sheet URL
+//   - sheet_last_sync_utc: string (optional, 0..40) - ISO 8601 UTC timestamp of last Google Sheets sync
+//
+// Subcollection: users/{uid}/dtr_logs
+// Document ID: {logId} (must match data.log_id)
+// Fields (14 exact fields, all required):
+//   - log_id: string (1..60, == logId, immutable on update) - shift record ID (e.g., LOG-YYYYMMDD-XXXX)
+//   - work_date: string (exact length 10, YYYY-MM-DD) - Asia/Manila shift date
+//   - time_in_utc: string (1..40) - ISO 8601 UTC clock-in timestamp
+//   - time_out_utc: string (0..40) - ISO 8601 UTC clock-out timestamp (empty when Open)
+//   - time_in_pht: string (1..10) - 24h local clock-in time (Asia/Manila)
+//   - time_out_pht: string (0..10) - 24h local clock-out time (empty when Open)
+//   - break_mins: number (0..240) - break deduction in minutes
+//   - gross_hours: number (0..48) - gross shift duration in hours
+//   - net_hours: number (0..48, <= gross_hours) - net credited duration in hours
+//   - task_notes: string (0..2000) - daily OJT accomplishment notes
+//   - log_status: string (enum: 'Open', 'Completed', 'Flagged', 'Corrected') - shift lifecycle state
+//   - flag_reason: string (0..300) - auto-flag explanation (e.g., stale >16h shift)
+//   - correction_reason: string (0..500) - mandatory audit justification for manual edits
+//   - updated_at_utc: string (1..40) - ISO 8601 UTC last-update timestamp
+//
+// Subcollection: users/{uid}/audit_log
+// Document ID: {auditId} (must match data.audit_id; append-only)
+// Fields (6 exact fields, all required):
+//   - audit_id: string (1..60, == auditId) - audit event ID (e.g., AUD-YYYYMMDD-XXXX)
+//   - timestamp_utc: string (1..40) - ISO 8601 UTC event timestamp
+//   - actor_email: string (1..200, matches token email if present) - actor email address (PII)
+//   - action: string (enum: 'CLOCK_IN', 'CLOCK_OUT', 'MANUAL_EDIT', 'PROFILE_UPDATE', 'EXPORT', 'FLAG_STALE', 'SHEET_CONNECT', 'SHEET_SYNC')
+//   - target_log_id: string (1..60) - affected shift/profile/export target identifier
+//   - details: string (0..600) - structured event summary
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Verify the request originates from an authenticated Firebase Auth user.
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string;
+    }
+
+    // Verify the authenticated user owns the path-scoped user resource.
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Validate exact schema match (all required keys present and no extraneous keys).
+    function hasExactKeys(data, allowedKeys) {
+      return data.keys().hasAll(allowedKeys) && data.keys().hasOnly(allowedKeys);
+    }
+
+    // Validate a string field with inclusive min/max length bounds.
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate a numeric field (int or float) within inclusive bounds.
+    function isValidNumber(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // Validate a value belongs to an explicit allow-list.
+    function isInList(val, allowedValues) {
+      return val is string && val in allowedValues;
+    }
+
+    // Validate basic email format.
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Match email against Firebase Auth token claim when present (supports Google & Email/Password).
+    function matchesAuthEmailIfPresent(email) {
+      return !('email' in request.auth.token) ||
+        request.auth.token.email == null ||
+        request.auth.token.email == '' ||
+        email == request.auth.token.email;
+    }
+
+    // Validate YYYY-MM-DD date string format (exact length 10).
+    // Note: validates format only, not calendar validity (e.g., Feb 31).
+    function isValidWorkDate(dateStr) {
+      return dateStr is string &&
+        dateStr.size() == 10 &&
+        dateStr.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$");
+    }
+
+    // Ensure specified immutable fields remain unchanged on update.
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators (used in both create and update rules)
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      let requiredKeys = [
+        'trainee_id',
+        'email',
+        'full_name',
+        'school_program',
+        'host_company',
+        'department',
+        'supervisor_name',
+        'supervisor_contact',
+        'required_hours',
+        'prior_verified_hours',
+        'default_break_mins',
+        'weekly_days',
+        'default_shift',
+        'status',
+        'created_at_utc',
+        'updated_at_utc'
+      ];
+      return data.keys().hasAll(requiredKeys) &&
+        data.keys().hasOnly(requiredKeys.concat(['sheet_id', 'sheet_url', 'sheet_last_sync_utc'])) &&
+        isValidString(data.trainee_id, 1, 40) &&
+        isValidString(data.email, 3, 200) &&
+        isValidEmail(data.email) &&
+        isValidString(data.full_name, 1, 120) &&
+        isValidString(data.school_program, 0, 160) &&
+        isValidString(data.host_company, 0, 160) &&
+        isValidString(data.department, 0, 120) &&
+        isValidString(data.supervisor_name, 0, 120) &&
+        isValidString(data.supervisor_contact, 0, 160) &&
+        isValidNumber(data.required_hours, 1, 2000) &&
+        isValidNumber(data.prior_verified_hours, 0, 2000) &&
+        isValidNumber(data.default_break_mins, 0, 240) &&
+        isValidNumber(data.weekly_days, 1, 7) &&
+        isValidString(data.default_shift, 0, 80) &&
+        isInList(data.status, ['Active', 'Completed', 'Inactive']) &&
+        isValidString(data.created_at_utc, 1, 40) &&
+        isValidString(data.updated_at_utc, 1, 40) &&
+        (!('sheet_id' in data) || isValidString(data.sheet_id, 0, 120)) &&
+        (!('sheet_url' in data) || (
+          isValidString(data.sheet_url, 0, 260) &&
+          (data.sheet_url.size() == 0 ||
+            data.sheet_url.matches("^https://docs\\.google\\.com/spreadsheets/d/[a-zA-Z0-9_-]+(/.*)?$"))
+        )) &&
+        (!('sheet_last_sync_utc' in data) || isValidString(data.sheet_last_sync_utc, 0, 40));
+    }
+
+    function isValidDtrLog(data, logId) {
+      let allowedKeys = [
+        'log_id',
+        'work_date',
+        'time_in_utc',
+        'time_out_utc',
+        'time_in_pht',
+        'time_out_pht',
+        'break_mins',
+        'gross_hours',
+        'net_hours',
+        'task_notes',
+        'log_status',
+        'flag_reason',
+        'correction_reason',
+        'updated_at_utc'
+      ];
+      return hasExactKeys(data, allowedKeys) &&
+        isValidString(data.log_id, 1, 60) &&
+        data.log_id == logId &&
+        isValidWorkDate(data.work_date) &&
+        isValidString(data.time_in_utc, 1, 40) &&
+        isValidString(data.time_out_utc, 0, 40) &&
+        isValidString(data.time_in_pht, 1, 10) &&
+        isValidString(data.time_out_pht, 0, 10) &&
+        isValidNumber(data.break_mins, 0, 240) &&
+        isValidNumber(data.gross_hours, 0, 48) &&
+        isValidNumber(data.net_hours, 0, 48) &&
+        data.net_hours <= data.gross_hours &&
+        isValidString(data.task_notes, 0, 2000) &&
+        isInList(data.log_status, ['Open', 'Completed', 'Flagged', 'Corrected']) &&
+        isValidString(data.flag_reason, 0, 300) &&
+        isValidString(data.correction_reason, 0, 500) &&
+        isValidString(data.updated_at_utc, 1, 40);
+    }
+
+    function isValidAuditEntry(data, auditId) {
+      let allowedKeys = [
+        'audit_id',
+        'timestamp_utc',
+        'actor_email',
+        'action',
+        'target_log_id',
+        'details'
+      ];
+      return hasExactKeys(data, allowedKeys) &&
+        isValidString(data.audit_id, 1, 60) &&
+        data.audit_id == auditId &&
+        isValidString(data.timestamp_utc, 1, 40) &&
+        isValidString(data.actor_email, 1, 200) &&
+        matchesAuthEmailIfPresent(data.actor_email) &&
+        isInList(data.action, [
+          'CLOCK_IN',
+          'CLOCK_OUT',
+          'MANUAL_EDIT',
+          'PROFILE_UPDATE',
+          'EXPORT',
+          'FLAG_STALE',
+          'SHEET_CONNECT',
+          'SHEET_SYNC'
+        ]) &&
+        isValidString(data.target_log_id, 1, 60) &&
+        isValidString(data.details, 0, 600);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Trainee profile documents (contain PII; strictly owner-only, no listing)
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+
+      allow create: if isOwner(uid) &&
+        isValidUserProfile(request.resource.data) &&
+        matchesAuthEmailIfPresent(request.resource.data.email);
+
+      allow update: if isOwner(uid) &&
+        isValidUserProfile(request.resource.data) &&
+        request.resource.data.email == resource.data.email &&
+        request.resource.data.created_at_utc == resource.data.created_at_utc &&
+        areImmutableFieldsUnchanged(['trainee_id']);
+
+      allow delete: if false;
+
+      // Owner-scoped Daily Time Record (DTR) shift logs
+      match /dtr_logs/{logId} {
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid) &&
+          isValidDtrLog(request.resource.data, logId);
+
+        allow update: if isOwner(uid) &&
+          isValidDtrLog(request.resource.data, logId) &&
+          request.resource.data.log_id == resource.data.log_id;
+
+        allow delete: if false;
+      }
+
+      // Owner-scoped append-only audit trail
+      match /audit_log/{auditId} {
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid) &&
+          isValidAuditEntry(request.resource.data, auditId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // Default deny-all fallback for any unmatched path
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

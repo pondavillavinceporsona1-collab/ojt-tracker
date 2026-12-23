@@ -1,0 +1,22 @@
+# Firebase Hosting cache & debug logs
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+database-debug.log*
+
+# Dependencies & environment secrets
+node_modules/
+.env
+.env.*
+
+# Generated build output (rebuild with python build_gas.py)
+gas/dist/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# OS metadata
+.DS_Store
+Thumbs.db

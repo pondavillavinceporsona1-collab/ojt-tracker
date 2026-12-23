@@ -13,14 +13,14 @@
  *   - Stale-While-Revalidate for fonts.googleapis.com
  *   - Never cache opaque or redirected responses.
  */
-const CACHE_NAME = 'ojt-tracker-v4';
+const CACHE_NAME = 'ojt-tracker-v5';
 const CDN_CACHE_NAME = 'ojt-cdn-v1';
 const NETWORK_TIMEOUT_MS = 3500;
 const CDN_TIMEOUT_MS = 4000;
 
 const APP_SHELL = [
   '/',
-  '/styles.css?v=4',
+  '/styles.css?v=5',
   '/app.js?v=4',
   '/firebase-bridge.js?v=4',
   '/firebase-config.js',

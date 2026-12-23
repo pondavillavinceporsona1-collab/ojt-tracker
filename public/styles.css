@@ -93,7 +93,7 @@ body {
     linear-gradient(to right, rgba(19, 38, 59, 0.08) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(19, 38, 59, 0.08) 1px, transparent 1px);
   background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
-  background-attachment: scroll;
+  background-attachment: fixed;
   color: var(--vellum-ink);
   font-family: var(--font-body);
   font-size: 1rem;
@@ -238,7 +238,7 @@ dialog :focus-visible {
     linear-gradient(to right, var(--bp-grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--bp-grid-line) 1px, transparent 1px);
   background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
-  background-attachment: scroll;
+  background-attachment: fixed;
   color: var(--bp-ink);
   color-scheme: dark;
 }
@@ -290,7 +290,7 @@ dialog :focus-visible {
     linear-gradient(to right, var(--bp-grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--bp-grid-line) 1px, transparent 1px);
   background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
-  background-attachment: scroll;
+  background-attachment: fixed;
   color: var(--bp-ink);
   color-scheme: dark;
   caret-color: var(--bp-focus);
@@ -469,7 +469,7 @@ dialog :focus-visible {
     linear-gradient(to right, var(--bp-grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--bp-grid-line) 1px, transparent 1px);
   background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
-  background-attachment: scroll;
+  background-attachment: fixed;
   color: var(--bp-ink);
   color-scheme: dark;
   caret-color: var(--bp-focus);

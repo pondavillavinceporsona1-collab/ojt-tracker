@@ -1385,8 +1385,8 @@ function renderAppScreen(root) {
   const initialDate = `${formatPhtDateLong(now)} (UTC ${now.toISOString().slice(11, 19)}Z)`;
 
   root.innerHTML = `
-    <div class="blueprint-zone">
-      <div class="zone-inner">
+    <div class="blueprint-zone blueprint-zone-top">
+      <div class="zone-inner zone-inner-top">
         <div id="net-banner-slot"></div>
         <header class="bp-header">
           <div>
@@ -1428,8 +1428,8 @@ function renderAppScreen(root) {
     </div>
 
     <main id="main-content">
-      <div class="blueprint-zone" style="border-top:none;">
-        <div class="zone-inner" style="padding-top:0;">
+      <div class="blueprint-zone blueprint-zone-body">
+        <div class="zone-inner zone-inner-body">
           <section class="ruler-stage" aria-labelledby="ruler-heading">
             <div class="ruler-head">
               <h2 class="ruler-heading" id="ruler-heading">Graduation requirement scale</h2>

@@ -477,6 +477,26 @@ dialog :focus-visible {
   scrollbar-color: var(--bp-control-border) var(--bp-indigo-well-deep);
 }
 
+.blueprint-zone-top {
+  border-bottom: none;
+}
+
+.blueprint-zone-body {
+  border-top: none;
+}
+
+.zone-inner-top {
+  padding-bottom: 0;
+}
+
+.zone-inner-body {
+  padding-top: 1.25rem;
+}
+
+.blueprint-zone-body .ruler-stage {
+  margin-top: 0;
+}
+
 .zone-inner {
   max-width: 1200px;
   margin: 0 auto;
@@ -2761,6 +2781,8 @@ dialog::backdrop {
     padding-top: max(0.65rem, env(safe-area-inset-top));
     padding-bottom: 0.9rem;
   }
+  .zone-inner-top { padding-bottom: 0; }
+  .zone-inner-body { padding-top: 0.75rem; }
   .bp-header {
     padding-bottom: 0.7rem;
     gap: 0.65rem;
